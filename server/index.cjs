@@ -1,4 +1,9 @@
-require("dotenv").config({ path: "server/.env" });
+javascript
+require("dotenv").config({
+  path: process.env.NODE_ENV === "production"
+    ? undefined
+    : "server/.env"
+});
 
 const express = require("express");
 const cors = require("cors");
@@ -8,7 +13,10 @@ const path = require("path");
 const app = express();
 
 app.use(cors({
-  origin: "http://localhost:5173"
+  origin: [
+    "http://localhost:5173",
+    process.env.FRONTEND_URL
+  ].filter(Boolean)
 }));
 
 app.use(express.json());
@@ -19,7 +27,6 @@ app.get("/", (req, res) => {
   res.json({ message: "TRAVORA API is running" });
 });
 
-// START BOLNA OUTBOUND CALL
 app.post("/api/call", async (req, res) => {
   try {
     const { customer_name, phone, destination, consent } = req.body;
@@ -38,7 +45,7 @@ app.post("/api/call", async (req, res) => {
 
     if (!/^\+[1-9]\d{7,14}$/.test(phone)) {
       return res.status(400).json({
-        error: "Enter a valid phone number with country code, e.g. +919876543210."
+        error: "Enter a valid phone number with country code."
       });
     }
 
@@ -96,7 +103,7 @@ app.post("/api/call", async (req, res) => {
     });
 
   } catch (error) {
-    console.error(error);
+    console.error("Call error:", error);
 
     res.status(500).json({
       error: "Unable to connect to Bolna."
@@ -104,7 +111,6 @@ app.post("/api/call", async (req, res) => {
   }
 });
 
-// SAVE CUSTOMER FEEDBACK
 app.post("/api/feedback", (req, res) => {
   try {
     const { execution_id, rating, review } = req.body;
@@ -137,12 +143,16 @@ app.post("/api/feedback", (req, res) => {
     });
 
   } catch (error) {
+    console.error("Feedback error:", error);
+
     res.status(500).json({
       error: "Could not save feedback."
     });
   }
 });
 
-app.listen(process.env.PORT || 5000, () => {
-  console.log("TRAVORA backend running on http://localhost:5000");
+const PORT = process.env.PORT || 5000;
+
+app.listen(PORT, "0.0.0.0", () => {
+  console.log(`TRAVORA backend running on port ${PORT}`);
 });
