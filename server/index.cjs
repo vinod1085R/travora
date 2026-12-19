@@ -27,6 +27,8 @@ app.get("/", (req, res) => {
 });
 
 app.post("/api/call", async (req, res) => {
+  console.log("Incoming TRAVORA call request");
+
   try {
     const { customer_name, phone, destination, consent } = req.body;
 
@@ -52,10 +54,14 @@ app.post("/api/call", async (req, res) => {
     const agentId = process.env.BOLNA_AGENT_ID;
 
     if (!apiKey || !agentId) {
+      console.error("Bolna credentials missing");
+
       return res.status(500).json({
         error: "Bolna credentials are not configured."
       });
     }
+
+    console.log("Sending call request to Bolna...");
 
     const response = await fetch("https://api.bolna.ai/call", {
       method: "POST",
@@ -70,14 +76,24 @@ app.post("/api/call", async (req, res) => {
           customer_name,
           destination
         }
-      })
+      }),
+      signal: AbortSignal.timeout(20000)
     });
 
-    const data = await response.json();
+    const responseText = await response.text();
+
+    let data;
+
+    try {
+      data = JSON.parse(responseText);
+    } catch {
+      data = { message: responseText };
+    }
+
+    console.log("Bolna response status:", response.status);
+    console.log("Bolna response:", data);
 
     if (!response.ok) {
-      console.error("Bolna error:", data);
-
       return res.status(response.status).json({
         error: "Bolna could not initiate the call.",
         details: data
@@ -88,14 +104,12 @@ app.post("/api/call", async (req, res) => {
       data.execution_id || data.id || data.execution?.id;
 
     if (!executionId) {
-      console.error("Unexpected Bolna response:", data);
-
       return res.status(502).json({
-        error: "Bolna responded, but no execution ID was returned."
+        error: "Bolna responded without an execution ID."
       });
     }
 
-    res.json({
+    return res.json({
       success: true,
       message: "Call request accepted by Bolna.",
       execution_id: executionId
@@ -104,54 +118,15 @@ app.post("/api/call", async (req, res) => {
   } catch (error) {
     console.error("Call error:", error);
 
-    res.status(500).json({
-      error: "Unable to connect to Bolna."
-    });
-  }
-});
-
-app.post("/api/feedback", (req, res) => {
-  try {
-    const { execution_id, rating, review } = req.body;
-
-    if (!execution_id || !rating || !review) {
-      return res.status(400).json({
-        error: "Feedback details are incomplete."
+    if (error.name === "TimeoutError" ||
+        error.name === "AbortError") {
+      return res.status(504).json({
+        error: "Bolna took too long to respond. Please try again."
       });
     }
 
-    const feedback = fs.existsSync(feedbackFile)
-      ? JSON.parse(fs.readFileSync(feedbackFile, "utf8"))
-      : [];
-
-    feedback.push({
-      execution_id,
-      rating,
-      review,
-      created_at: new Date().toISOString()
-    });
-
-    fs.writeFileSync(
-      feedbackFile,
-      JSON.stringify(feedback, null, 2)
-    );
-
-    res.json({
-      success: true,
-      message: "Feedback saved successfully."
-    });
-
-  } catch (error) {
-    console.error("Feedback error:", error);
-
-    res.status(500).json({
-      error: "Could not save feedback."
+    return res.status(500).json({
+      error: "Unable to connect to Bolna."
     });
   }
-});
-
-const PORT = process.env.PORT || 5000;
-
-app.listen(PORT, "0.0.0.0", () => {
-  console.log(`TRAVORA backend running on port ${PORT}`);
 });
